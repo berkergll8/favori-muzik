@@ -24,6 +24,7 @@ export default function Home() {
   const [searched, setSearched] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [entryError, setEntryError] = useState('');
   const [selected, setSelected] = useState<Track | null>(null);
   const [stats, setStats] = useState<Stats | null>(null);
   const [statsLoading, setStatsLoading] = useState(false);
@@ -40,7 +41,7 @@ export default function Home() {
   const infoRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => () => controller.current?.abort(), []);
-  useEffect(() => { fetch('/api/entry').then(async r => { const data = await r.json(); if (!r.ok) throw new Error(data.error); if (data.entry) {setName(data.entry.name);setSelected(data.entry.track);setSubmitted(true);} setEntryReady(true); }).catch(e=>setError(e.message)); }, []);
+  useEffect(() => { fetch('/api/entry').then(async r => { const data = await r.json(); if (!r.ok) throw new Error(data.error); if (data.entry) {setName(data.entry.name);setSelected(data.entry.track);setSubmitted(true);} setEntryError(''); setEntryReady(true); }).catch(e=>{setEntryError(e.message || 'Kayıt bağlantısı hazır değil.');setEntryReady(true);}); }, []);
   useEffect(() => {
     if (!selected) return;
     const abort = new AbortController();
@@ -54,7 +55,7 @@ export default function Home() {
   }, [selected]);
 
   async function search(value: string) {
-    if (!entryReady || submitted || saving) return;
+    if (!entryReady || submitted || saving || entryError) return;
     if (name.trim().length < 2) { setError('Önce adını yaz (en az 2 karakter).'); return; }
     const term = value.trim();
     if (term.length < 2 || term.length > 100) { setError('Şarkı veya sanatçı adı için 2–100 karakter yaz.'); return; }
@@ -108,17 +109,18 @@ export default function Home() {
 
           {submitted ? <div className="question"><Check size={28}/><div><strong>Teşekkürler, {name}!</strong><span>Şarkını aldık. Bu tarayıcıdan tek katılım yapabilirsin.</span></div></div> : <>
           <label htmlFor="participant-name" style={{display:'block',marginTop:28,fontWeight:600}}>Adın ne?</label>
-          <input id="participant-name" className="share-url" style={{textAlign:'left',fontSize:14,padding:15}} value={name} onChange={e=>setName(e.target.value)} minLength={2} maxLength={60} autoComplete="given-name" placeholder="Adını yaz" disabled={!entryReady || saving}/>
+            <input id="participant-name" className="share-url" style={{textAlign:'left',fontSize:14,padding:15}} value={name} onChange={e=>setName(e.target.value)} minLength={2} maxLength={60} autoComplete="given-name" placeholder="Adını yaz" disabled={!entryReady || !!entryError || saving}/>
           <div className="question"><img src="/avatar.svg" width="43" height="43" alt="Kulaklıklı müzik rehberi" /><div><strong>En sevdiğin şarkı ne?</strong><span>Listeden seçtiğin şarkı bir kez gönderilir.</span></div></div>
           <form onSubmit={submit} className="search-form">
             <label className="sr-only" htmlFor="song">Şarkı veya sanatçı adı</label>
             <Search size={21} aria-hidden="true" />
             <input id="song" name="song" value={query} onChange={e => setQuery(e.target.value)} placeholder="Örn. Tarkan — Kuzu Kuzu" maxLength={100} required minLength={2} autoComplete="off" aria-describedby={error ? 'search-error' : undefined} />
-            <button type="submit" disabled={loading} aria-label={loading ? 'Şarkılar aranıyor' : 'Şarkıyı bul'}>{loading ? <LoaderCircle className="spin" size={21} /> : <ArrowRight size={22} />}</button>
+            <button type="submit" disabled={loading || !!entryError || !entryReady} aria-label={loading ? 'Şarkılar aranıyor' : 'Şarkıyı bul'}>{loading ? <LoaderCircle className="spin" size={21} /> : <ArrowRight size={22} />}</button>
           </form>
-          {error && <p className="error" id="search-error" role="alert">{error}</p>}
+          {entryError && <div className="error" role="alert"><p>Kayıt bağlantısı hazır değil. Mevcut katılım bilgilerin korunuyor.</p><button type="button" onClick={()=>{setEntryError('');setEntryReady(false);fetch('/api/entry').then(async r=>{const d=await r.json();if(!r.ok)throw new Error(d.error);if(d.entry){setName(d.entry.name);setSelected(d.entry.track);setSubmitted(true);}setEntryReady(true);}).catch(e=>{setEntryError(e.message||'Veri tabanına ulaşılamadı.');setEntryReady(true);});}}>Yeniden dene</button></div>}
+          {!entryError && error && <p className="error" id="search-error" role="alert">{error}</p>}
           <div className="try-label">Aklına gelmiyorsa birini dene</div>
-          <div className="suggestions">{suggestions.map(suggestion => <button key={suggestion} disabled={!entryReady || saving} onClick={() => search(suggestion.replace(' · ', ' '))}>{suggestion}<ChevronRight size={13} /></button>)}</div>
+          <div className="suggestions">{suggestions.map(suggestion => <button key={suggestion} disabled={!entryReady || !!entryError || saving} onClick={() => search(suggestion.replace(' · ', ' '))}>{suggestion}<ChevronRight size={13} /></button>)}</div>
           <p className="data-note" style={{marginTop:14}}>Gönderdiğinde adın ve şarkın site yöneticisine görünür. Tarayıcıdaki katılım çerezi tekrar göndermeyi önler.</p></>}
           {submitted && error && <p role="alert" className="error">{error}</p>}
         </div>

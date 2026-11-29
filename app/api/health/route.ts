@@ -5,5 +5,5 @@ export function GET() {
   const local = !process.env.VERCEL && process.env.ALLOW_LOCAL_DATABASE === 'true';
   const session = (process.env.SESSION_SECRET?.length || 0) >= 32;
   const admin = !!process.env.ADMIN_PASSWORD;
-  return Response.json({ status: database && session && admin || local && session && admin ? 'ready' : 'setup_required', application: 'favori-muzik', databaseConfigured: database || local, sessionConfigured: session, adminConfigured: admin }, { headers: { 'Cache-Control': 'no-store' } });
+  return Response.json({ status: database && session && admin || local && session && admin ? 'ready' : 'setup_required', application: 'favori-muzik', databaseConfigured: database || local, sessionConfigured: session, adminConfigured: admin, storage: database ? 'redis' : local ? 'sqlite' : 'missing' }, { headers: { 'Cache-Control': 'no-store' } });
 }

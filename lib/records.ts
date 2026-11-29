@@ -21,10 +21,14 @@ async function redis(command: unknown[]) {
   if (!response.ok) throw new Error('Veri tabanına ulaşılamadı.'); const data = await response.json(); if (data.error) throw new Error('Veri tabanı hatası.'); return data.result;
 }
 async function local() {
-  if (process.env.ALLOW_LOCAL_DATABASE !== 'true' || process.env.VERCEL) throw new Error('Kalıcı veri tabanı bağlantısı gerekli.');
+  if (process.env.VERCEL) throw new Error('Vercel ortamında kalıcı Redis bağlantısı gerekli.');
+  if (process.env.ALLOW_LOCAL_DATABASE !== 'true') throw new Error('Yerel SQLite için ALLOW_LOCAL_DATABASE=true ayarla.');
   const { DatabaseSync } = await import('node:sqlite');
-  const { mkdirSync } = await import('node:fs'); mkdirSync('.data', { recursive: true });
-  const db = new DatabaseSync('.data/favori.sqlite'); db.exec('CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, payload TEXT NOT NULL)'); return db;
+  const { mkdirSync } = await import('node:fs');
+  const { resolve } = await import('node:path');
+  const dataDirectory=process.env.FAVORI_DATA_DIR || '.data';
+  mkdirSync(dataDirectory, { recursive: true });
+  const db = new DatabaseSync(resolve(dataDirectory,'favori.sqlite')); db.exec('CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, payload TEXT NOT NULL)'); return db;
 }
 const remote = () => !!(process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL) && !!(process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN);
 export async function findEntry(id: string): Promise<Entry | null> {
