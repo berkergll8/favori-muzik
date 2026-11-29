@@ -1,6 +1,7 @@
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { cookies } from 'next/headers';
 import type { Track } from './types';
+import { isSameOrigin } from './request-origin.mjs';
 
 export type Entry = { id: string; name: string; track: Track; createdAt: string };
 function secret() { const key = process.env.SESSION_SECRET; if (!key || key.length < 32) throw new Error('SESSION_SECRET gerekli.'); return key; }
@@ -14,7 +15,9 @@ export async function visitor() {
   const id = randomUUID(); jar.set('favori_visitor', `${id}.${sign(id)}`, { httpOnly: true, secure: process.env.COOKIE_SECURE !== 'false', sameSite: 'strict', path: '/', maxAge: 31536000 }); return id;
 }
 async function redis(command: unknown[]) {
-  const response = await fetch(process.env.UPSTASH_REDIS_REST_URL!, { method: 'POST', headers: { Authorization: `Bearer ${process.env.UPSTASH_REDIS_REST_TOKEN}`, 'Content-Type': 'application/json' }, body: JSON.stringify(command), cache: 'no-store', signal: AbortSignal.timeout(8000) });
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL;
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN;
+  const response = await fetch(url!, { method: 'POST', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }, body: JSON.stringify(command), cache: 'no-store', signal: AbortSignal.timeout(8000) });
   if (!response.ok) throw new Error('Veri tabanına ulaşılamadı.'); const data = await response.json(); if (data.error) throw new Error('Veri tabanı hatası.'); return data.result;
 }
 async function local() {
@@ -23,7 +26,7 @@ async function local() {
   const { mkdirSync } = await import('node:fs'); mkdirSync('.data', { recursive: true });
   const db = new DatabaseSync('.data/favori.sqlite'); db.exec('CREATE TABLE IF NOT EXISTS entries (id TEXT PRIMARY KEY, payload TEXT NOT NULL)'); return db;
 }
-const remote = () => !!process.env.UPSTASH_REDIS_REST_URL && !!process.env.UPSTASH_REDIS_REST_TOKEN;
+const remote = () => !!(process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL) && !!(process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN);
 export async function findEntry(id: string): Promise<Entry | null> {
   if (remote()) { const data = await redis(['HGET', 'favori:entries', id]); return data ? JSON.parse(data) : null; }
   const db = await local(); try { const row = db.prepare('SELECT payload FROM entries WHERE id = ?').get(id) as {payload: string} | undefined; return row ? JSON.parse(row.payload) : null; } finally { db.close(); }
@@ -36,4 +39,6 @@ export async function listEntries(): Promise<Entry[]> {
   if (remote()) return (await redis(['HVALS', 'favori:entries'])).map((value: string) => JSON.parse(value)).sort((a: Entry,b: Entry) => b.createdAt.localeCompare(a.createdAt));
   const db = await local(); try { return db.prepare('SELECT payload FROM entries ORDER BY rowid DESC').all().map(row => JSON.parse(row.payload as string)); } finally { db.close(); }
 }
-export function sameOrigin(request: Request) { try { const origin = new URL(request.headers.get('origin') || ''); return origin.host === request.headers.get('host') && origin.protocol === new URL(request.url).protocol; } catch { return false; } }
+export function sameOrigin(request: Request) {
+  return isSameOrigin(request, !!process.env.VERCEL);
+}
